@@ -1,0 +1,94 @@
+name: fluxo-caixa
+x-merchant-env: &merchant-env
+  DEMO_AUTH: "1"
+  TOKEN_LOJA_DEMO: "${TOKEN_LOJA_DEMO:-demo-loja-token-2026}"
+  TOKEN_OUTRA_LOJA: "${TOKEN_OUTRA_LOJA:-demo-outra-token-2026}"
+  HOST: "0.0.0.0"
+  LOG_LEVEL: "${LOG_LEVEL:-Information}"
+x-app: &app
+  build: .
+  image: fluxo-caixa-local:1.0.0
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 10s
+x-pg: &pg
+  image: postgres:17
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+    interval: 2s
+    timeout: 2s
+    retries: 20
+services:
+  ledger-db:
+    <<: *pg
+    environment:
+      POSTGRES_USER: ledger
+      POSTGRES_DB: ledger
+      POSTGRES_PASSWORD: ledger_local_only
+    volumes:
+      - ledger_data:/var/lib/postgresql/data
+      - ./db/ledger.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    networks: [ledger_store]
+  consolidator-db:
+    <<: *pg
+    environment:
+      POSTGRES_USER: consolidation
+      POSTGRES_DB: consolidation
+      POSTGRES_PASSWORD: consolidation_local_only
+    volumes:
+      - consolidated_data:/var/lib/postgresql/data
+      - ./db/consolidator.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    networks: [consolidated_store]
+  ledger:
+    <<: *app
+    command: ["ledger"]
+    environment:
+      <<: *merchant-env
+      PORT: "8081"
+      DATABASE_URL: "Host=ledger-db;Database=ledger;Username=ledger;Password=ledger_local_only"
+    ports: ["127.0.0.1:${LEDGER_PORT:-8081}:8081"]
+    networks: [edge, ledger_store]
+    depends_on:
+      ledger-db: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "dotnet", "FluxoCaixa.dll", "health", "http://127.0.0.1:8081/readyz"]
+      interval: 3s
+      timeout: 2s
+      retries: 15
+  consolidator:
+    <<: *app
+    command: ["consolidator"]
+    environment:
+      <<: *merchant-env
+      PORT: "8082"
+      DATABASE_URL: "Host=consolidator-db;Database=consolidation;Username=consolidation;Password=consolidation_local_only"
+      RELAY_TOKEN: "${RELAY_TOKEN:-demo-relay-token-2026}"
+    ports: ["127.0.0.1:${CONSOLIDATOR_PORT:-8082}:8082"]
+    networks: [edge, consolidated_store, events]
+    depends_on:
+      consolidator-db: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "dotnet", "FluxoCaixa.dll", "health", "http://127.0.0.1:8082/readyz"]
+      interval: 3s
+      timeout: 2s
+      retries: 15
+  relay:
+    <<: *app
+    command: ["relay"]
+    environment:
+      DATABASE_URL: "Host=ledger-db;Database=ledger;Username=ledger;Password=ledger_local_only"
+      CONSOLIDATOR_URL: http://consolidator:8082
+      RELAY_TOKEN: "${RELAY_TOKEN:-demo-relay-token-2026}"
+    networks: [ledger_store, events]
+    depends_on:
+      ledger-db: {condition: service_healthy}
+volumes:
+  ledger_data:
+  consolidated_data:
+networks:
+  edge:
+  ledger_store: {internal: true}
+  consolidated_store: {internal: true}
+  events: {internal: true}
+

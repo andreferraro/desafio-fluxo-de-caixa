@@ -1,0 +1,9 @@
+# Override para testes. Nunca publique portas de banco em produção.
+services:
+  ledger-db:
+    ports: ["127.0.0.1:15481:5432"]
+    networks: [edge, ledger_store]
+  consolidator-db:
+    ports: ["127.0.0.1:15482:5432"]
+    networks: [edge, consolidated_store]
+
