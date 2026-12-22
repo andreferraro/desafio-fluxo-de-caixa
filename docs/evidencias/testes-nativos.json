@@ -1,0 +1,114 @@
+{
+  "sdk": "10.0.405",
+  "postgresql": "17.12",
+  "data": "2026-12-22",
+  "origem": "TRX xUnit da execução local com Coverlet; apenas nome, resultado e duração extraídos",
+  "total": 21,
+  "testes": [
+    {
+      "testName": "JWT rejeita assinatura, emissor, audiência, expiração, tipo, escopo e lojista inválidos",
+      "outcome": "Passed",
+      "duration": "00:00:01.5137622"
+    },
+    {
+      "testName": "Resposta perdida após commit mantém o efeito único",
+      "outcome": "Passed",
+      "duration": "00:00:00.0190474"
+    },
+    {
+      "testName": "Reservas concorrentes e retomada do evento",
+      "outcome": "Passed",
+      "duration": "00:00:00.0597467"
+    },
+    {
+      "testName": "Confirmação atrasada não altera reserva assumida por outro relay",
+      "outcome": "Passed",
+      "duration": "00:00:00.1560338"
+    },
+    {
+      "testName": "Inbox atômica e agregação exata sob concorrência",
+      "outcome": "Passed",
+      "duration": "00:00:00.0168580"
+    },
+    {
+      "testName": "Falha transitória de banco devolve 503 e permite repetir o lançamento sem duplicação",
+      "outcome": "Passed",
+      "duration": "00:00:02.1865953"
+    },
+    {
+      "testName": "Saldo vazio, débito e lançamento retroativo no relatório HTTP",
+      "outcome": "Passed",
+      "duration": "00:00:01.0726475"
+    },
+    {
+      "testName": "Listagem por data e lojista, paginação e métricas HTTP",
+      "outcome": "Passed",
+      "duration": "00:00:01.6672558"
+    },
+    {
+      "testName": "Relay real recusa servidor com CA ou nome incorreto e preserva evento",
+      "outcome": "Passed",
+      "duration": "00:00:02.1201746"
+    },
+    {
+      "testName": "Reentrega com variação e teto",
+      "outcome": "Passed",
+      "duration": "00:00:00.0002620"
+    },
+    {
+      "testName": "Contrato HTTP rejeita JSON inesperado, chave, filtros e valores inválidos sem escrita",
+      "outcome": "Passed",
+      "duration": "00:00:00.9667017"
+    },
+    {
+      "testName": "Chave idempotente distingue lojistas e rejeita mudança de data, valor ou direção",
+      "outcome": "Passed",
+      "duration": "00:00:00.0088880"
+    },
+    {
+      "testName": "Centavos, direção e identificadores",
+      "outcome": "Passed",
+      "duration": "00:00:00.0062962"
+    },
+    {
+      "testName": "Destino rejeita evento sem perder pendência; reprocessamento conclui",
+      "outcome": "Passed",
+      "duration": "00:00:00.0126558"
+    },
+    {
+      "testName": "mTLS exige certificado da identidade relay; HTTP público não pode ingerir eventos",
+      "outcome": "Passed",
+      "duration": "00:00:01.0839110"
+    },
+    {
+      "testName": "Queda do processo de Consolidado com escrita e recuperação por HTTP",
+      "outcome": "Passed",
+      "duration": "00:00:02.6817890"
+    },
+    {
+      "testName": "Projeção restaurada converge após reenvio",
+      "outcome": "Passed",
+      "duration": "00:00:00.0295923"
+    },
+    {
+      "testName": "Modo AWS valida vínculo por sub e identidade encaminhada no listener privado",
+      "outcome": "Passed",
+      "duration": "00:00:00.0202216"
+    },
+    {
+      "testName": "Evento repetido com conteúdo diferente é rejeitado, inclusive concorrente",
+      "outcome": "Passed",
+      "duration": "00:00:00.0132702"
+    },
+    {
+      "testName": "Datas civis e intervalo",
+      "outcome": "Passed",
+      "duration": "00:00:00.0038170"
+    },
+    {
+      "testName": "Rollback do registro e idempotência concorrente",
+      "outcome": "Passed",
+      "duration": "00:00:00.0383999"
+    }
+  ]
+}

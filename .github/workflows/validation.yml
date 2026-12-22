@@ -1,0 +1,88 @@
+name: Validação
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  testes-e-compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      LEDGER_TEST_DB: Host=127.0.0.1;Port=15481;Database=ledger_test;Username=ledger;Password=ledger_local_only
+      CONSOLIDATOR_TEST_DB: Host=127.0.0.1;Port=15482;Database=consolidation_test;Username=consolidation;Password=consolidation_local_only
+      DOTNET_ROLL_FORWARD: Major
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: 10.0.405
+      - name: Preparar credenciais locais e bancos de teste
+        run: |
+          mkdir -p TestResults
+          scripts/local-security.sh >TestResults/certs.log 2>&1
+          docker compose config --quiet
+          docker compose -p fluxo-ci-db -f compose.yaml -f test/compose.integration.yaml up -d --wait ledger-db consolidator-db
+          docker compose -p fluxo-ci-db exec -T ledger-db psql -v ON_ERROR_STOP=1 -U ledger -d postgres -c 'CREATE DATABASE ledger_test'
+          docker compose -p fluxo-ci-db exec -T consolidator-db psql -v ON_ERROR_STOP=1 -U consolidation -d postgres -c 'CREATE DATABASE consolidation_test'
+      - name: Testes e cobertura
+        run: |
+          dotnet restore test/FluxoCaixa.Tests --locked-mode
+          dotnet build test/FluxoCaixa.Tests --no-restore
+          dotnet tool install --tool-path "$RUNNER_TEMP/dotnet-tools" coverlet.console --version 10.1.1
+          "$RUNNER_TEMP/dotnet-tools/coverlet" test/FluxoCaixa.Tests/bin/Debug/net10.0/FluxoCaixa.Tests.dll --target dotnet --targetargs 'test test/FluxoCaixa.Tests --no-build --logger trx --results-directory TestResults' --include '[FluxoCaixa]*' --format cobertura --format json --output TestResults/coverage/
+      - name: Build e recuperação real via Compose
+        run: |
+          docker compose -p fluxo-ci-smoke up -d --build --wait
+          docker compose -p fluxo-ci-smoke exec -T ledger test -r /etc/ssl/certs/rds-global-bundle.pem
+          docker build -f infra/aws/migration.Dockerfile -t fluxo-caixa-migration:ci .
+          docker run --rm --entrypoint test fluxo-caixa-migration:ci -r /etc/ssl/certs/rds-global-bundle.pem
+          scripts/smoke-compose.sh fluxo-ci-smoke | tee TestResults/compose-smoke.log
+          docker compose -p fluxo-ci-smoke logs --no-color > TestResults/compose-smoke-services.log
+          docker compose -p fluxo-ci-smoke down -v
+      - name: Carga real no Compose
+        run: |
+          mkdir -p "$RUNNER_TEMP/k6"
+          cd "$RUNNER_TEMP/k6"
+          curl -fsSLO https://github.com/grafana/k6/releases/download/v2.4.0/k6-v2.4.0-linux-amd64.tar.gz
+          curl -fsSLO https://github.com/grafana/k6/releases/download/v2.4.0/k6-v2.4.0-checksums.txt
+          grep ' k6-v2.4.0-linux-amd64.tar.gz$' k6-v2.4.0-checksums.txt | sha256sum -c
+          tar -xzf k6-v2.4.0-linux-amd64.tar.gz
+          cd "$GITHUB_WORKSPACE"
+          docker compose -p fluxo-ci-load up -d --wait
+          TOKEN_LOJA_DEMO=$(docker compose -p fluxo-ci-load exec -T ledger dotnet FluxoCaixa.dll token loja-demo) \
+            "$RUNNER_TEMP/k6/k6-v2.4.0-linux-amd64/k6" run --summary-export TestResults/k6.json test/carga.js | tee TestResults/k6.log
+      - name: Registrar logs e limpar recursos de teste
+        if: always()
+        run: |
+          mkdir -p TestResults
+          docker compose -p fluxo-ci-load logs --no-color > TestResults/compose-load-services.log 2>&1 || true
+          docker compose -p fluxo-ci-smoke logs --no-color > TestResults/compose-failure.log 2>&1 || true
+          docker compose -p fluxo-ci-load down -v || true
+          docker compose -p fluxo-ci-smoke down -v || true
+          docker compose -p fluxo-ci-db -f compose.yaml -f test/compose.integration.yaml down -v || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: evidencias-testes
+          path: TestResults/
+  infraestrutura:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: 1.13.5
+          terraform_wrapper: false
+      - name: Validar infraestrutura sem acessar AWS
+        run: |
+          mkdir -p TestResults
+          (terraform -chdir=infra/aws fmt -check -recursive
+           terraform -chdir=infra/aws init -backend=false -input=false -lockfile=readonly
+           terraform -chdir=infra/aws validate -no-color) 2>&1 | tee TestResults/terraform.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: evidencias-infraestrutura
+          path: TestResults/

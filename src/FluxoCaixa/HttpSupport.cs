@@ -14,7 +14,8 @@ internal static class HttpSupport
     {
         PropertyNameCaseInsensitive = false,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        NumberHandling = JsonNumberHandling.Strict
+        NumberHandling = JsonNumberHandling.Strict,
+        AllowDuplicateProperties = false
     };
 
     internal static async Task<T> Body<T>(HttpContext context)
@@ -82,7 +83,7 @@ internal static class HttpSupport
         {
             await using var command = db.CreateCommand(readinessSql);
             try { await command.ExecuteNonQueryAsync(ct); }
-            catch (PostgresException e) when (e.SqlState is PostgresErrorCodes.UndefinedTable or PostgresErrorCodes.InsufficientPrivilege)
+            catch (PostgresException e) when (e.SqlState is PostgresErrorCodes.UndefinedTable or PostgresErrorCodes.UndefinedColumn or PostgresErrorCodes.InsufficientPrivilege)
             {
                 app.Logger.LogWarning("readiness_failed code={Code}", e.SqlState);
                 throw new RequestError(503, "STORAGE_UNAVAILABLE", "Armazenamento temporariamente indisponível.");

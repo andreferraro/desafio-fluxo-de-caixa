@@ -1,8 +1,9 @@
 name: fluxo-caixa
 x-merchant-env: &merchant-env
-  DEMO_AUTH: "1"
-  TOKEN_LOJA_DEMO: "${TOKEN_LOJA_DEMO:-demo-loja-token-2026}"
-  TOKEN_OUTRA_LOJA: "${TOKEN_OUTRA_LOJA:-demo-outra-token-2026}"
+  SECURITY_MODE: local
+  JWT_ISSUER: fluxo-caixa-local
+  JWT_AUDIENCE: fluxo-caixa
+  JWT_SIGNING_KEY_FILE: /demo/jwt.key
   HOST: "0.0.0.0"
   LOG_LEVEL: "${LOG_LEVEL:-Information}"
 x-app: &app
@@ -47,6 +48,8 @@ services:
       <<: *merchant-env
       PORT: "8081"
       DATABASE_URL: "Host=ledger-db;Database=ledger;Username=ledger;Password=ledger_local_only"
+    volumes:
+      - ./.local-security/jwt.key:/demo/jwt.key:ro
     ports: ["127.0.0.1:${LEDGER_PORT:-8081}:8081"]
     networks: [edge, ledger_store]
     depends_on:
@@ -63,7 +66,14 @@ services:
       <<: *merchant-env
       PORT: "8082"
       DATABASE_URL: "Host=consolidator-db;Database=consolidation;Username=consolidation;Password=consolidation_local_only"
-      RELAY_TOKEN: "${RELAY_TOKEN:-demo-relay-token-2026}"
+      INTERNAL_PORT: "8443"
+      SERVER_CERT_PATH: /demo/server.pfx
+      SERVER_CERT_PASSWORD: "${SERVER_CERT_PASSWORD:-local-demo-only}"
+      MTLS_CA_PATH: /demo/ca.pem
+    volumes:
+      - ./.local-security/jwt.key:/demo/jwt.key:ro
+      - ./.local-security/server.pfx:/demo/server.pfx:ro
+      - ./.local-security/ca.pem:/demo/ca.pem:ro
     ports: ["127.0.0.1:${CONSOLIDATOR_PORT:-8082}:8082"]
     networks: [edge, consolidated_store, events]
     depends_on:
@@ -77,9 +87,15 @@ services:
     <<: *app
     command: ["relay"]
     environment:
+      SECURITY_MODE: local
       DATABASE_URL: "Host=ledger-db;Database=ledger;Username=ledger;Password=ledger_local_only"
-      CONSOLIDATOR_URL: http://consolidator:8082
-      RELAY_TOKEN: "${RELAY_TOKEN:-demo-relay-token-2026}"
+      CONSOLIDATOR_URL: https://consolidator:8443
+      CLIENT_CERT_PATH: /demo/client.pfx
+      CLIENT_CERT_PASSWORD: "${CLIENT_CERT_PASSWORD:-local-demo-only}"
+      MTLS_CA_PATH: /demo/ca.pem
+    volumes:
+      - ./.local-security/client.pfx:/demo/client.pfx:ro
+      - ./.local-security/ca.pem:/demo/ca.pem:ro
     networks: [ledger_store, events]
     depends_on:
       ledger-db: {condition: service_healthy}
@@ -91,4 +107,3 @@ networks:
   ledger_store: {internal: true}
   consolidated_store: {internal: true}
   events: {internal: true}
-

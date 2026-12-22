@@ -1,3 +1,14 @@
 **/bin/
 **/obj/
 .env
+.local-security/
+infra/aws/.terraform/
+infra/aws/*.tfstate*
+infra/aws/*.tfvars
+!infra/aws/terraform.tfvars.example
+infra/aws/*.tfplan
+infra/aws/*.tfvars.json
+
+TestResults/
+.tools/
+k6.json

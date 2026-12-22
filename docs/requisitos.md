@@ -5,7 +5,7 @@
 | Domínio | Capacidade de negócio | Responsabilidade e fonte de verdade |
 |---|---|---|
 | Lançamentos | Registrar e consultar movimentos de caixa do lojista | Aceita créditos e débitos e responde pelo histórico dos registros. Mantém `ledger_entries` e `ledger_outbox`. |
-| Consolidado | Consultar movimentação e saldo do dia | Recebe os eventos e mantém os totais por dia em `daily_totals`. A tabela `projection_inbox` registra os IDs já aplicados. |
+| Consolidado | Consultar movimentação e saldo do dia | Recebe os eventos e mantém os totais por dia em `daily_totals`. A tabela `projection_inbox` registra os IDs e o conteúdo dos eventos já aplicados. |
 
 Cada domínio acessa seu próprio banco.
 
@@ -29,18 +29,18 @@ Premissas adotadas:
 | ID | Requisito refinado | Métrica e critério |
 |---|---|---|
 | RNF-01 | Lançamentos continua disponível se o Consolidado cair. | Derrubar o processo do Consolidado; Lançamentos fica pronto e aceita as requisições válidas do cenário. Após o retorno, o saldo reflete cada registro aceito uma vez. O cenário pressupõe o banco de Lançamentos disponível. |
-| RNF-02 | No pico, o Consolidado recebe 50 requisições/s com perda máxima de 5%. | Enviar 1.000 consultas em 20 s a 50/s, com 5 registros/s em paralelo. Medir o p95 e dividir o total de erros HTTP, saldos incorretos, falhas de transporte e timeouts de 2 s pelo total de consultas. A janela, a carga de escrita e o timeout são premissas do ensaio. O limite de 5% vale para consultas; os lançamentos aceitos precisam convergir no saldo. |
-| RNF-03 | Segurança e isolamento entre lojistas, incluindo a integração interna. | Credencial ausente ou inválida retorna 401; credencial de outro lojista no recurso solicitado, 403. Credencial de serviço separada. Produção: autenticação e autorização no gateway e nas APIs, mTLS na integração interna, acesso mínimo a dados. |
+| RNF-02 | No pico, o Consolidado recebe 50 requisições/s com perda máxima de 5%. | Enviar consultas a 50/s (1.000 em 20 s por padrão; 3.000 em 60 s na validação estendida), com 5 registros/s em paralelo. Medir o p95 e dividir o total de erros HTTP, saldos incorretos, falhas de transporte e timeouts de 2 s pelo total de consultas. A janela, a carga de escrita e o timeout são premissas do ensaio. O limite de 5% vale para consultas; os lançamentos aceitos precisam convergir no saldo. |
+| RNF-03 | Segurança e isolamento entre lojistas, incluindo a integração interna. | JWT assinado: assinatura, emissor, audiência, prazo e tipo válidos. Escopo e vínculo ao lojista em cada operação; token ausente/inválido retorna 401 e acesso fora do escopo retorna 403. Na rede de eventos, o relay usa mTLS com CA e identidade de cliente dedicadas; somente a porta interna aceita o evento. No alvo, gateway e APIs aplicam os controles com Cognito, ALB e menor privilégio. |
 | RNF-04 | Observabilidade e tratamento de falhas. | Prontidão por serviço, logs estruturados, duração e contagem de requisições. Atraso e itens pendentes na outbox devem ficar observáveis para detectar recuperação incompleta. |
 
 ## Contratos HTTP
 
 | Método e caminho | Entrada | Retorno |
 |---|---|---|
-| `POST /v1/merchants/:merchantId/entries` · porta 8081 | Bearer do lojista, `Idempotency-Key` UUID, JSON com `businessDate`, `direction` (`CREDIT` ou `DEBIT`) e `amountMinor` (string de 1 a 15 dígitos, positiva, sem zeros à esquerda). | 201 novo ou 200 replay, com `id`, `merchantId`, `businessDate`, `direction`, `amountMinor`, `currency` e `createdAt`. Replay inclui `Idempotent-Replay: true`. |
-| `GET /v1/merchants/:merchantId/entries?date=AAAA-MM-DD` · porta 8081 | Bearer. Opcional: `limit` (1 a 100; padrão 25) e `after` (cursor UUID da resposta anterior). | 200, `{items, nextAfter}`, em ordem de identificador. Escritas concorrentes podem alterar o conjunto entre páginas. |
-| `GET /v1/merchants/:merchantId/daily-balances/:date` · porta 8082 | Bearer e data no caminho. | 200, `merchantId`, `businessDate`, `currency`, `consistency` (`EVENTUAL`), `creditsMinor`, `debitsMinor`, `netMinor`, `openingBalanceMinor`, `closingBalanceMinor`, `entryCount` (string), `lastProjectedAt` (UTC ou `null`). |
+| `POST /v1/merchants/:merchantId/entries` · porta 8081 | JWT de acesso do lojista, `Idempotency-Key` UUID, JSON com `businessDate`, `direction` (`CREDIT` ou `DEBIT`) e `amountMinor` (string de 1 a 15 dígitos, positiva, sem zeros à esquerda). | 201 novo ou 200 replay, com `id`, `merchantId`, `businessDate`, `direction`, `amountMinor`, `currency` e `createdAt`. Replay inclui `Idempotent-Replay: true`. |
+| `GET /v1/merchants/:merchantId/entries?date=AAAA-MM-DD` · porta 8081 | JWT de acesso. Opcional: `limit` (1 a 100; padrão 25) e `after` (cursor UUID da resposta anterior). | 200, `{items, nextAfter}`, em ordem de identificador. Escritas concorrentes podem alterar o conjunto entre páginas. |
+| `GET /v1/merchants/:merchantId/daily-balances/:date` · porta 8082 | JWT de acesso e data no caminho. | 200, `merchantId`, `businessDate`, `currency`, `consistency` (`EVENTUAL`), `creditsMinor`, `debitsMinor`, `netMinor`, `openingBalanceMinor`, `closingBalanceMinor`, `entryCount` (string), `lastProjectedAt` (UTC ou `null`). |
 
 Erros retornam `{code, message, requestId}`: 400 para entrada inválida; 401 para credencial ausente/inválida; 403 para escopo de lojista incorreto; 409 para conflito de chave; 413 para corpo acima do limite; 415 para tipo de conteúdo ou codificação incompatível; 503 para falha temporária de armazenamento detectada. Em falha ambígua no POST, repita com a **mesma** chave e os mesmos dados.
 
-**Contrato interno v1.** O relay envia `POST /internal/v1/entries` com `eventId` (ID do lançamento), `merchantId`, `businessDate`, `direction`, `amountMinor` e `version: 1`. O Consolidado responde 204 após o commit ou se aquele identificador já foi processado. A credencial interna pertence ao relay.
+**Contrato interno v1.** O relay envia `POST /internal/v1/entries` com `eventId` (ID do lançamento), `merchantId`, `businessDate`, `direction`, `amountMinor` e `version: 1`. O Consolidado responde 204 após o commit ou se aquele identificador já foi processado com o mesmo conteúdo. Retorna 409 quando o mesmo ID está associado a outro lojista, data, direção ou valor. O relay autentica com certificado cliente na integração HTTPS mTLS. A API pública exige escopo `entries:write`, `entries:read` ou `balances:read` conforme a rota.

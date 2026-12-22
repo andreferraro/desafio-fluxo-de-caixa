@@ -4,7 +4,7 @@ namespace FluxoCaixa;
 
 internal static class Consolidation
 {
-    internal static void Map(WebApplication app, NpgsqlDataSource db, DemoAuth auth)
+    internal static void Map(WebApplication app, NpgsqlDataSource db, Security auth)
     {
         app.MapPost("/internal/v1/entries", async (HttpContext ctx, CancellationToken ct) =>
         {
@@ -43,7 +43,7 @@ internal static class Consolidation
                 openingBalanceMinor = data.GetString(3), closingBalanceMinor = data.GetString(4),
                 entryCount = data.GetString(5), lastProjectedAt = data.IsDBNull(6) ? (DateTime?)null : data.GetDateTime(6)
             });
-        });
+        }).RequireAuthorization(Security.ReadBalances);
     }
 
     internal static async Task Project(NpgsqlDataSource db, Guid id, string merchant, DateOnly date,
@@ -52,8 +52,13 @@ internal static class Consolidation
         await using var conn = await db.OpenConnectionAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
         await using var inbox = new NpgsqlCommand(
-            "INSERT INTO projection_inbox (event_id) VALUES ($1) ON CONFLICT (event_id) DO NOTHING", conn, tx);
+            "INSERT INTO projection_inbox (event_id, merchant_id, business_date, direction, amount_minor) "
+            + "VALUES ($1, $2, $3, $4, $5) ON CONFLICT (event_id) DO NOTHING", conn, tx);
         inbox.Parameters.AddWithValue(id);
+        inbox.Parameters.AddWithValue(merchant);
+        inbox.Parameters.AddWithValue(date);
+        inbox.Parameters.AddWithValue(direction);
+        inbox.Parameters.AddWithValue(amount);
         if (await inbox.ExecuteNonQueryAsync(ct) == 1)
         {
             await using var totals = new NpgsqlCommand("""
@@ -69,6 +74,20 @@ internal static class Consolidation
             totals.Parameters.AddWithValue(direction == "CREDIT" ? amount : 0L);
             totals.Parameters.AddWithValue(direction == "DEBIT" ? amount : 0L);
             await totals.ExecuteNonQueryAsync(ct);
+        }
+        else
+        {
+            await using var existing = new NpgsqlCommand("""
+                SELECT merchant_id = $2 AND business_date = $3 AND direction = $4 AND amount_minor = $5
+                FROM projection_inbox WHERE event_id = $1
+                """, conn, tx);
+            existing.Parameters.AddWithValue(id);
+            existing.Parameters.AddWithValue(merchant);
+            existing.Parameters.AddWithValue(date);
+            existing.Parameters.AddWithValue(direction);
+            existing.Parameters.AddWithValue(amount);
+            if (await existing.ExecuteScalarAsync(ct) is not true)
+                throw new RequestError(409, "EVENT_CONFLICT", "Identificador de evento associado a outro lançamento.");
         }
         await tx.CommitAsync(ct);
     }

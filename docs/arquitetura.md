@@ -31,11 +31,11 @@ flowchart LR
     edge -->|"Consulta saldo"| cons
     ledger -->|"INSERT lançamento + outbox"| ldb
     worker -->|"Busca pendentes e registra confirmação"| ldb
-    worker -->|"Evento HTTP v1; mTLS no alvo"| cons
+    worker -->|"Evento HTTPS v1 com mTLS"| cons
     cons -->|"Lê saldos e atualiza projeção + inbox"| cdb
 ```
 
-No Compose, o cliente usa as portas locais 8081 e 8082 no lugar do gateway, e o relay autentica por uma credencial própria de teste. O relay pertence ao domínio de Lançamentos.
+No Compose, o cliente usa JWT de acesso local nas portas 8081 e 8082 em loopback. O relay usa HTTPS mTLS na porta interna 8443, inacessível pelas portas públicas. O relay pertence ao domínio de Lançamentos.
 
 ## Caminho crítico e recuperação
 
@@ -69,7 +69,7 @@ sequenceDiagram
 
 O relay reserva cada lote por 15 s com `FOR UPDATE SKIP LOCKED` e encerra a transação antes da chamada HTTP. Se o processo cair, o lote volta à fila quando a reserva expirar. O `lease_token` impede que uma resposta atrasada confirme uma entrega reservada por outro processo. Em caso de falha, a espera entre tentativas cresce até 30 s. O relay marca a entrega ao receber HTTP 204.
 
-A inbox garante um único efeito por evento, inclusive se a resposta ao relay se perder após o commit. Durante a queda, Lançamentos continua gravando enquanto seu banco estiver disponível e tiver espaço. O saldo fica atrasado.
+A inbox garante um único efeito por evento, inclusive se a resposta ao relay se perder após o commit. Um reenvio com o mesmo ID e conteúdo divergente resulta em 409, preservando os totais e permitindo investigar a inconsistência. Durante a queda, Lançamentos continua gravando enquanto seu banco estiver disponível e tiver espaço. O saldo fica atrasado.
 
 ## Topologia e implantação em produção
 
@@ -103,15 +103,15 @@ flowchart TB
 - **Implantação.** Publique a imagem no ECR e promova para produção o mesmo digest aprovado em validação. Aplique alterações de schema compatíveis com a versão em uso e com a nova. O ECS troca as tarefas gradualmente. Habilite o circuit breaker com rollback para reverter uma implantação que falhe nas checagens de saúde. Após a troca, confira a gravação, a consulta e a drenagem da outbox. Ao mudar o contrato do evento, atualize o consumidor antes do produtor.
 - **Escala.** Aumente as réplicas se a API for o gargalo e o banco tiver margem de conexões. Limite o pool por tarefa. Use a idade do evento pendente mais antigo para dimensionar o relay, e a taxa de consultas e a latência para dimensionar o Consolidado. Meça o custo da consulta conforme o histórico crescer. A projeção por dia já evita recalcular cada lançamento; comece com leitura direta e reavalie cache externo com os resultados de carga.
 
-Para implantar o alvo, substituir o autenticador de demonstração pelos validadores de JWT e identidade interna, e configurar o cliente HTTP do relay para apresentar certificado.
+A aplicação tem modos explícitos local e AWS. No modo local, JwtBearer valida o token assinado pela chave gerada no script e Kestrel exige certificado cliente na porta 8443. Em AWS, JwtBearer valida JWT RS256 contra a autoridade Cognito, `client_id`, `token_use=access` e escopo; a associação entre `sub` e lojista vem de configuração administrada no servidor. O ALB valida o certificado de cliente, encaminha a identidade verificada na rota privada e a tarefa aceita apenas o sujeito autorizado na porta interna. As tarefas devem aceitar tráfego exclusivamente do ALB nessa porta. O relay valida TLS do servidor e apresenta seu certificado. A aplicação exige SSL Mode=VerifyFull para RDS.
 
 ## Segurança corporativa
 
 | Limite | Controle na arquitetura-alvo | Implementação local |
 |---|---|---|
-| Cliente → API pública | HTTPS. Cognito emite access JWT via OAuth2. Para cliente interativo, Authorization Code com PKCE. Métodos do gateway exigem escopos de leitura/escrita de lançamentos ou leitura de saldo; os serviços validam assinatura, emissor, expiração, tipo de token, cliente/audiência configurados e vínculo do principal ao lojista solicitado. | Bearer de teste amarrado a um lojista, verificado no serviço. Dois lojistas sintéticos permitem testar isolamento. |
+| Cliente → API pública | HTTPS. Cognito emite access JWT via OAuth2. Para cliente interativo, Authorization Code com PKCE. Métodos do gateway exigem escopos de leitura/escrita de lançamentos ou leitura de saldo; os serviços validam assinatura, emissor, expiração, tipo de token, cliente/audiência configurados e vínculo do principal ao lojista solicitado. | JWT HS256 emitido localmente por ferramenta de demonstração com chave aleatória, validação de assinatura, emissor, audiência, prazo, tipo, escopos e lojista. |
 | Proteção das APIs | WAF no estágio regional, limites de taxa e corpo, validação de entrada e erros com código e identificador. O listener 443 encaminha apenas os métodos e caminhos públicos. | Desserialização estrita, validação em C#, consultas parametrizadas e erros com código e identificador. Health e métricas escutam na mesma porta local; a porta só é publicada em loopback. |
-| Relay → Consolidado | Listener privado 8443 com mTLS em modo de verificação, CA dedicada e rotação/revogação de certificados. Na porta 8443, o ALB aceita conexões do grupo de segurança do relay, verifica o certificado e encaminha apenas o POST interno. | Token interno distinto dos tokens de lojistas; rede separada para relay e Consolidado. O mTLS fica no alvo. |
+| Relay → Consolidado | Listener privado 8443 com mTLS em modo de verificação, CA dedicada e rotação/revogação de certificados. Na porta 8443, o ALB aceita conexões do grupo de segurança do relay, verifica o certificado e encaminha apenas o POST interno. | HTTPS mTLS real em listener privado 8443; cadeia de CA própria, usos de certificado, sujeito do relay e nome do servidor verificados. Rede de eventos privada. |
 | Persistência | TLS com verificação de certificado nas conexões aos bancos; dados do RDS criptografados com chave KMS; credenciais em Secrets Manager com rotação. Papéis distintos para API, relay e migrações, com permissões por tabela e menor privilégio. Backup criptografado e teste de restauração. | Dois bancos privados do Compose. Credenciais locais sintéticas. |
 
 ## Operação e falhas

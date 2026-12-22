@@ -1,4 +1,7 @@
+using System.Security.Claims;
 using FluxoCaixa;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Primitives;
 using Xunit;
 
 namespace FluxoCaixa.Tests;
@@ -37,5 +40,47 @@ public sealed class UnitTests
         Assert.Equal(600, Relay.RetryDelay(1, 1));
         Assert.Equal(1000, Relay.RetryDelay(2, .5));
         Assert.Equal(30_000, Relay.RetryDelay(100, 1));
+    }
+
+    [Fact(DisplayName = "Modo AWS valida vínculo por sub e identidade encaminhada no listener privado")]
+    public void AutorizacaoDoModoAws()
+    {
+        const string mapping = "JWT_SUBJECT_MERCHANTS";
+        const string subject = "MTLS_CLIENT_SUBJECT";
+        const string header = "X-Amzn-Mtls-Clientcert-Subject";
+        var previousMapping = Environment.GetEnvironmentVariable(mapping);
+        var previousSubject = Environment.GetEnvironmentVariable(subject);
+        try
+        {
+            Environment.SetEnvironmentVariable(mapping, """{"user-123":"loja-demo"}""");
+            Environment.SetEnvironmentVariable(subject, "CN=relay");
+            using var security = new Security(false, 8082, 8443);
+            var context = new DefaultHttpContext();
+            context.Connection.LocalPort = 8082;
+            context.User = new ClaimsPrincipal(new ClaimsIdentity(new[] {
+                new Claim("sub", "user-123"),
+                new Claim("merchant_id", "outra-loja")
+            }, "test"));
+            security.Merchant(context, merchant);
+            Assert.Equal(403, Assert.Throws<RequestError>(() => security.Merchant(context, "outra-loja")).Status);
+            context.Request.Headers[header] = "CN=relay";
+            Assert.Equal(403, Assert.Throws<RequestError>(() => security.Relay(context)).Status);
+
+            context.Connection.LocalPort = 8443;
+            Assert.Equal(403, Assert.Throws<RequestError>(() => security.Merchant(context, merchant)).Status);
+            context.Request.Headers.Remove(header);
+            Assert.Equal(403, Assert.Throws<RequestError>(() => security.Relay(context)).Status);
+            context.Request.Headers[header] = "CN=other";
+            Assert.Equal(403, Assert.Throws<RequestError>(() => security.Relay(context)).Status);
+            context.Request.Headers[header] = new StringValues(new[] { "CN=relay", "CN=relay" });
+            Assert.Equal(403, Assert.Throws<RequestError>(() => security.Relay(context)).Status);
+            context.Request.Headers[header] = "CN=relay";
+            security.Relay(context);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(mapping, previousMapping);
+            Environment.SetEnvironmentVariable(subject, previousSubject);
+        }
     }
 }

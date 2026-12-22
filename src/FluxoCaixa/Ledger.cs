@@ -7,7 +7,7 @@ internal static class Ledger
 {
     private const string Columns =
         "id, merchant_id, to_char(business_date, 'YYYY-MM-DD'), direction, amount_minor::text, created_at";
-    internal static void Map(WebApplication app, NpgsqlDataSource db, DemoAuth auth)
+    internal static void Map(WebApplication app, NpgsqlDataSource db, Security auth)
     {
         const string path = "/v1/merchants/{merchantId}/entries";
         app.MapPost(path, async (HttpContext ctx, string merchantId, CancellationToken ct) =>
@@ -19,7 +19,7 @@ internal static class Ledger
             var (entry, replay) = await Record(db, merchantId, key, date, input.Direction, amount, ct);
             if (replay) ctx.Response.Headers["Idempotent-Replay"] = "true";
             return Results.Json(entry, statusCode: replay ? 200 : 201);
-        });
+        }).RequireAuthorization(Security.WriteEntries);
 
         app.MapGet(path, async (HttpContext ctx, string merchantId, CancellationToken ct) =>
         {
@@ -48,7 +48,7 @@ internal static class Ledger
             var more = items.Count > limit;
             if (more) items.RemoveAt(limit);
             return Results.Json(new { items, nextAfter = more ? items[^1].Id : (Guid?)null });
-        });
+        }).RequireAuthorization(Security.ReadEntries);
     }
 
     internal static async Task<(EntryView Entry, bool Replay)> Record(

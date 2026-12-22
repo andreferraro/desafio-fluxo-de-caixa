@@ -6,7 +6,8 @@ import { Counter, Rate, Trend } from 'k6/metrics';
 const ledger = (__ENV.LEDGER_URL || 'http://127.0.0.1:8081').replace(/\/$/, '');
 const consolidador = (__ENV.CONSOLIDATOR_URL || 'http://127.0.0.1:8082').replace(/\/$/, '');
 const path = '/v1/merchants/loja-demo';
-const token = __ENV.TOKEN_LOJA_DEMO || 'demo-loja-token-2026';
+const token = __ENV.TOKEN_LOJA_DEMO;
+if (!token) throw new Error('Defina TOKEN_LOJA_DEMO com um access token JWT válido.');
 const params = { headers: { Authorization: 'Bearer ' + token }, timeout: '2s', redirects: 0 };
 
 const duration = Number(__ENV.LOAD_SECONDS ?? '20');

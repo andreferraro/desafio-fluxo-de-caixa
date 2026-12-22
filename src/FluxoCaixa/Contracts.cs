@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.RegularExpressions;
 
 namespace FluxoCaixa;
@@ -59,52 +57,4 @@ internal static class Env
         if (int.TryParse(value, out var parsed) && parsed >= min && parsed <= max) return parsed;
         throw new InvalidOperationException($"Valor inválido para {key}.");
     }
-}
-
-internal sealed partial class DemoAuth(string first, string second, string? relay)
-{
-    [GeneratedRegex(@"\ABearer ([A-Za-z0-9_-]{16,256})\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex BearerPattern();
-    [GeneratedRegex(@"\A[A-Za-z0-9_-]{16,256}\z")]
-    private static partial Regex TokenPattern();
-
-    private readonly byte[] a = Hash(first);
-    private readonly byte[] b = Hash(second);
-    private readonly byte[]? internalHash = relay is null ? null : Hash(relay);
-
-    internal static DemoAuth FromEnvironment(bool withRelay)
-    {
-        if (Env.Require("DEMO_AUTH") != "1") throw new InvalidOperationException("A execução local exige DEMO_AUTH=1.");
-        var a = Env.Require("TOKEN_LOJA_DEMO");
-        var b = Env.Require("TOKEN_OUTRA_LOJA");
-        var r = withRelay ? Env.Require("RELAY_TOKEN") : null;
-        if (!TokenPattern().IsMatch(a) || !TokenPattern().IsMatch(b) || a == b
-            || r is not null && (!TokenPattern().IsMatch(r) || r == a || r == b))
-            throw new InvalidOperationException("Configure credenciais locais distintas e válidas.");
-        return new DemoAuth(a, b, r);
-    }
-
-    internal void Merchant(HttpContext context, string merchant)
-    {
-        var token = Read(context);
-        var firstMatch = CryptographicOperations.FixedTimeEquals(a, token);
-        var secondMatch = CryptographicOperations.FixedTimeEquals(b, token);
-        var owner = firstMatch ? "loja-demo" : secondMatch ? "outra-loja" : throw Unauthorized();
-        if (owner != merchant) throw new RequestError(403, "FORBIDDEN", "Acesso fora do lojista autenticado.");
-    }
-
-    internal void Relay(HttpContext context)
-    {
-        if (internalHash is null || !CryptographicOperations.FixedTimeEquals(internalHash, Read(context)))
-            throw Unauthorized();
-    }
-
-    private static byte[] Read(HttpContext context)
-    {
-        var header = BearerPattern().Match(context.Request.Headers.Authorization.ToString());
-        return header.Success ? Hash(header.Groups[1].Value) : throw Unauthorized();
-    }
-
-    private static byte[] Hash(string value) => SHA256.HashData(Encoding.UTF8.GetBytes(value));
-    private static RequestError Unauthorized() => new(401, "UNAUTHENTICATED", "Credencial ausente ou inválida.");
 }

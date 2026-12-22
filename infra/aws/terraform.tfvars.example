@@ -1,0 +1,10 @@
+region = "us-east-1"
+availability_zones = ["us-east-1a", "us-east-1b"]
+name = "fluxo-caixa"
+alb_dns_name = "caixa-interno.example.com"
+alb_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000000"
+relay_ca_bucket = "bucket-privado-da-organizacao"
+relay_ca_key = "caixa/relay-ca.pem"
+cognito_domain = "fluxo-caixa-validacao-prefixo-unico"
+# Informe digests e mapa sub/lojista após publicar as imagens e criar o usuário.
+enable_services = false

@@ -1,3 +1,15 @@
 .git
 **/bin
 **/obj
+.local-security
+infra/aws/.terraform
+infra/aws/*.tfstate*
+infra/aws/*.tfvars
+infra/aws/*.tfplan
+
+.env
+infra/aws/*.tfvars.json
+
+TestResults
+.tools
+k6.json

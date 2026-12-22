@@ -1,5 +1,5 @@
 using System.Net;
-using System.Net.Http.Headers;
+using System.Security.Cryptography.X509Certificates;
 using Npgsql;
 
 namespace FluxoCaixa;
@@ -18,15 +18,17 @@ internal static class Relay
     internal static async Task Run(NpgsqlDataSource db, ILogger log, CancellationToken ct)
     {
         var uri = new Uri(new Uri(Env.Require("CONSOLIDATOR_URL")), "/internal/v1/entries");
-        if (uri.Scheme is not ("http" or "https")) throw new InvalidOperationException("Use HTTP ou HTTPS no relay.");
-        var token = Env.Require("RELAY_TOKEN");
+        if (uri.Scheme != "https") throw new InvalidOperationException("Use HTTPS no relay.");
+        using var cert = Security.ReadPfx("CLIENT_CERT");
+        var caPath = Environment.GetEnvironmentVariable("MTLS_CA_PATH");
+        if (Security.IsLocal() && caPath is null) throw new InvalidOperationException("Defina MTLS_CA_PATH.");
+        using var ca = caPath is not null ? X509CertificateLoader.LoadCertificateFromFile(caPath) : null;
         var poll = Env.Int("POLL_MS", 250, 50, 10_000);
         var size = Env.Int("BATCH_SIZE", 8, 1, 32);
-        using var http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false })
+        using var http = new HttpClient(Security.RelayHandler(cert, ca))
         {
             Timeout = TimeSpan.FromMilliseconds(1500)
         };
-        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
         async Task<string> Send(CashEvent ev, CancellationToken cancel)
         {
