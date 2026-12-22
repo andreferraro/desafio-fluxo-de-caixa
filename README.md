@@ -40,7 +40,7 @@ Use `docker compose down` para encerrar e preservar os dados. O comando `docker 
 
 ### Atualização da versão anterior
 
-Para uma demonstração nova, use outro nome de projeto Compose e portas livres. Se precisar preservar lançamentos da versão anterior, mantenha o volume do ledger: pare o relay e o Consolidado, faça backup dos dois bancos, recrie apenas as tabelas da projeção com `db/consolidator.sql` e reenvie os IDs confirmados conforme [restauração do Consolidado](docs/arquitetura.md#restauração-do-consolidado-no-alvo). Confira IDs e valores antes de liberar a consulta. O schema anterior do Consolidado torna a prontidão indisponível até a atualização. A inicialização SQL do PostgreSQL roda apenas em volumes novos.
+Para uma demonstração nova, use outro nome de projeto Compose e portas livres. Se precisar preservar lançamentos da versão anterior, mantenha o volume do ledger: pare o relay e o Consolidado, faça backup dos dois bancos, remova somente `projection_inbox` e `daily_totals` do banco do Consolidado após backup confirmado, recrie-as com `db/consolidator.sql` e reenvie os IDs confirmados (preserve as duas tabelas do ledger e seu volume) conforme [restauração do Consolidado](docs/arquitetura.md#restauração-do-consolidado-no-alvo). Confira IDs e valores antes de liberar a consulta. O schema anterior do Consolidado torna a prontidão indisponível até a atualização. A inicialização SQL do PostgreSQL roda apenas em volumes novos.
 
 ## Documentação e testes
 

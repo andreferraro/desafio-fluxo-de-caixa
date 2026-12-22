@@ -4,6 +4,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+defaults:
+  run:
+    shell: bash
 jobs:
   testes-e-compose:
     runs-on: ubuntu-24.04
@@ -50,7 +53,7 @@ jobs:
           tar -xzf k6-v2.4.0-linux-amd64.tar.gz
           cd "$GITHUB_WORKSPACE"
           docker compose -p fluxo-ci-load up -d --wait
-          TOKEN_LOJA_DEMO=$(docker compose -p fluxo-ci-load exec -T ledger dotnet FluxoCaixa.dll token loja-demo) \
+          TOKEN_LOJA_DEMO=$(docker compose -p fluxo-ci-load exec -T ledger dotnet FluxoCaixa.dll token loja-demo) LOAD_SECONDS=60 \
             "$RUNNER_TEMP/k6/k6-v2.4.0-linux-amd64/k6" run --summary-export TestResults/k6.json test/carga.js | tee TestResults/k6.log
       - name: Registrar logs e limpar recursos de teste
         if: always()

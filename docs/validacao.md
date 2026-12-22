@@ -68,4 +68,4 @@ A cobertura mede execução do código e complementa os cenários de negócio. O
 
 ## Infraestrutura
 
-A configuração Compose foi validada. O workflow de validação executa testes, recuperação via Docker Compose, carga e validação de Terraform em runner com Docker Engine, sem credenciais AWS. O desenho AWS possui IaC e procedimento de bootstrap em `infra/aws`; provisionamento, integração real com Cognito, WAF/ALB, RDS Multi-AZ e operação de failover requerem conta, custo e ambiente autorizado. Não foram implantados recursos AWS neste desafio.
+A configuração Compose foi validada. O [workflow de validação](https://github.com/andreferraro/desafio-fluxo-de-caixa/actions/workflows/validation.yml) executa testes, recuperação via Docker Compose, carga e validação de Terraform em runner com Docker Engine, sem credenciais AWS. O desenho AWS possui IaC e procedimento de bootstrap em `infra/aws`; provisionamento, integração real com Cognito, WAF/ALB, RDS Multi-AZ e operação de failover requerem conta, custo e ambiente autorizado. Não foram implantados recursos AWS neste desafio.
